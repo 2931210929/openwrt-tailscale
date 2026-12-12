@@ -25,10 +25,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: build-tailscale-${{ github.ref }}
-  cancel-in-progress: false
-
 # If you are forking this repo, update the env values below to match your fork.
 # See `.github/FORK.md` for the full forking guide, including required repository secrets.
 env:
@@ -52,12 +48,32 @@ jobs:
       USIGN_SECRET_KEY_B64: ${{ secrets.USIGN_SECRET_KEY_B64 }}
       RSA_SECRET_KEY_B64: ${{ secrets.RSA_SECRET_KEY_B64 }}
 
+  verify:
+    name: Verify x86_64 artifact
+    needs: [build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Download x86_64 artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: x86_64
+          path: verify-artifacts
+      - name: Verify package and binary
+        run: bash .github/scripts/verify-smoke-artifact.sh verify-artifacts x86_64
+
   # Deploy To Feed Barch
 
   deploy:
     name: Deploy Feed
-    needs: [build]
+    needs: [build, verify]
     if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'repository_dispatch' || (inputs.publish == true && inputs.platforms == '' && (inputs.ref == '' || inputs.ref == 'refs/heads/main'))) }}
+    concurrency:
+      group: tailscale-publish-${{ github.ref }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -223,8 +239,11 @@ jobs:
 
   release:
     name: Create Release
-    needs: [build]
+    needs: [build, verify]
     if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'repository_dispatch' || (inputs.publish == true && inputs.platforms == '' && (inputs.ref == '' || inputs.ref == 'refs/heads/main'))) }}
+    concurrency:
+      group: tailscale-publish-${{ github.ref }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
